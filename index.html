@@ -165,11 +165,11 @@ ctx.fillStyle='#f2d024';
 for(let r=0;r<3;r++)for(let c=0;c<5;c++)if(HALO[r].charAt(c)==='H')ctx.fillRect(Math.round(x-12.5)+mul(c,5),Math.round(y-68)+mul(r,5),5,5);
 ctx.restore();
 }
-const PS=5.5,CAR_H=104.5,HIT_W=59,HIT_H=83,LANE_STEP=0.04,SCALE=15,MIN_SPD=1,START_SPD=70,MAX_SPD=130;
+const PS=5.5,CAR_H=104.5,HIT_W=59,HIT_H=83,LANE_STEP=0.04,SCALE=15,MIN_SPD=1,AUTO_MIN=20,START_SPD=70,MAX_SPD=130;
 const getLaneX=l=>l===0?275:(l===2?525:400);
 const getRandColor=()=>{const i=Math.floor(mul(Math.random(),4));return i===0?'blue':(i===1?'green':(i===2?'yellow':'purple'));};
 let pLane=1,pX=400,lTimer=0,speed=START_SPD,totalDist=0,sTimer=0.5,over=false,overTimer=0,angelY=520,accel=false,brake=false,rumble=0,cd=3.0,lastBeep=4,safeT=3.0,goT=0;
-let godMode=false;
+let godMode=false,manualHold=0;
 let score=0,bestScore=0,startBest=0,bestBeaten=false;
 try{bestScore=parseInt(localStorage.getItem('pixelRaceBest'))||0;}catch(e){}
 startBest=bestScore;
@@ -182,8 +182,20 @@ function canvasPoint(e){
   const cy=(e.clientY!==undefined?e.clientY:e.touches[0].clientY)-r.top;
   return{x:cx*canvas.width/r.width,y:cy*canvas.height/r.height};
 }
-function moveLeft(){if(!over&&pLane>0){pLane--;playMoveSound();}}
-function moveRight(){if(!over&&pLane<2){pLane++;playMoveSound();}}
+function laneThreat(l){
+  const lx=getLaneX(l);
+  let minGap=Infinity;
+  for(let i=0;i<enemies.length;i++){
+    const en=enemies[i];
+    if(en.x===lx&&en.y>-CAR_H&&en.y<345){
+      const gap=345-en.y;
+      if(gap<minGap)minGap=gap;
+    }
+  }
+  return minGap;
+}
+function moveLeft(){if(!over&&pLane>0){pLane--;manualHold=1.0;playMoveSound();}}
+function moveRight(){if(!over&&pLane<2){pLane++;manualHold=1.0;playMoveSound();}}
 function canSkipGameOver(){return !(isMobile&&overTimer<3);}
 function onUserInteract(){
 if(isMobile&&!document.fullscreenElement&&document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(()=>{});
@@ -229,7 +241,7 @@ if(hitCar(p.x,p.y))toggleGod();
 });
 function reset(){
 failAudio.pause();failAudio.currentTime=0;startAudio.pause();startAudio.currentTime=0;bestAudio.pause();bestAudio.currentTime=0;stopBg();
-pLane=1;pX=400;lTimer=0;enemies.length=0;speed=START_SPD;score=0;startBest=bestScore;bestBeaten=false;sTimer=0.5;over=false;overTimer=0;angelY=520;accel=false;brake=false;cd=3.0;lastBeep=4;safeT=3.0;goT=0;
+pLane=1;pX=400;lTimer=0;enemies.length=0;speed=START_SPD;score=0;startBest=bestScore;bestBeaten=false;sTimer=0.5;over=false;overTimer=0;angelY=520;accel=false;brake=false;cd=3.0;lastBeep=4;safeT=3.0;goT=0;manualHold=0;
 }
 function spawnEnemy(){
 const lane=safeT>0?(Math.random()<0.5?(pLane+1)%3:(pLane+2)%3):Math.floor(mul(Math.random(),3));
@@ -272,14 +284,28 @@ return;
 }
 if(goT>0)goT=Math.max(0,goT-dt);
 if(safeT>0)safeT=Math.max(0,safeT-dt);
+if(manualHold>0)manualHold=Math.max(0,manualHold-dt);
+// автопилот: объезд машин
+if(manualHold<=0&&pX===tx){
+  const myGap=laneThreat(pLane);
+  if(myGap<230){
+    let best=-1,bestGap=-1;
+    if(pLane>0){const g=laneThreat(pLane-1);if(g>bestGap){bestGap=g;best=pLane-1;}}
+    if(pLane<2){const g=laneThreat(pLane+1);if(g>bestGap){bestGap=g;best=pLane+1;}}
+    if(best>=0&&bestGap>myGap&&bestGap>300){
+      if(best<pLane)moveLeft();else moveRight();
+      manualHold=0.6;
+    }
+  }
+}
 if(brake){speed=Math.max(MIN_SPD,speed-mul(85,dt));}
 else if(accel){
 const progress=Math.max(0,(speed-START_SPD)/(MAX_SPD-START_SPD));
 const power=mul(36,1-mul(progress,0.72));
 speed=Math.min(MAX_SPD,speed+mul(power,dt));
 }else{
-const drag=5+mul(Math.max(0,speed-START_SPD),0.11);
-speed=Math.max(MIN_SPD,speed-mul(drag,dt));
+if(speed<AUTO_MIN){speed=Math.min(AUTO_MIN,speed+mul(18,dt));}
+else{const drag=5+mul(speed-START_SPD,0.11);speed=Math.max(AUTO_MIN,speed-mul(drag,dt));}
 }
 const pxSec=mul(speed,SCALE);
 totalDist+=mul(pxSec,dt);
