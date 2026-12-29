@@ -201,11 +201,18 @@ function chooseLane(myGap){
   let best=-1,bestGap=-1;
   if(pLane>0){const g=laneThreat(pLane-1);if(g>bestGap){bestGap=g;best=pLane-1;}}
   if(pLane<2){const g=laneThreat(pLane+1);if(g>bestGap){bestGap=g;best=pLane+1;}}
-  if(best>=0&&bestGap>myGap&&bestGap>300)return best;
+  if(best<0)return -1;
+  if(bestGap>myGap+60)return best;
+  if(myGap<150&&bestGap>120)return best;
   return -1;
 }
-function moveLeft(){if(!over&&pLane>0){pLane--;manualHold=1.0;playMoveSound();}}
-function moveRight(){if(!over&&pLane<2){pLane++;manualHold=1.0;playMoveSound();}}
+function moveLeft(){if(!over&&pLane>0){pLane--;manualHold=1.0;aiPhase='cruise';aiTimer=0;aiTargetLane=-1;playMoveSound();}}
+function moveRight(){if(!over&&pLane<2){pLane++;manualHold=1.0;aiPhase='cruise';aiTimer=0;aiTargetLane=-1;playMoveSound();}}
+function aiTurn(dir){
+  if(over)return;
+  if(dir<0&&pLane>0){pLane--;playMoveSound();}
+  else if(dir>0&&pLane<2){pLane++;playMoveSound();}
+}
 function canSkipGameOver(){return !(isMobile&&overTimer<3);}
 function onUserInteract(){
 if(isMobile&&!document.fullscreenElement&&document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(()=>{});
@@ -298,34 +305,57 @@ return;
 if(goT>0)goT=Math.max(0,goT-dt);
 if(safeT>0)safeT=Math.max(0,safeT-dt);
 if(manualHold>0)manualHold=Math.max(0,manualHold-dt);
-// автопилот: реалистичный объезд
+// автопилот
 let aiNoAccel=false;
 if(aiMode){
+  const closing=Math.max(1,mul(mul(speed,SCALE),0.55));
   if(aiPhase==='cruise'){
     if(manualHold<=0&&pX===tx){
       const myGap=laneThreat(pLane);
-      if(myGap<230){
-        const best=chooseLane(myGap);
-        if(best>=0){aiTargetLane=best;aiPhase='pre';aiTimer=0.5;}
+      if(myGap<Infinity){
+        const tImpact=myGap/closing;
+        if(tImpact<=0.95){
+          const best=chooseLane(myGap);
+          if(best>=0){
+            aiTargetLane=best;
+            aiTimer=Math.min(0.5,Math.max(0,tImpact-0.45));
+            aiPhase='pre';
+          }
+        }
       }
     }
-    if(aiPhase==='cruise')aiNoAccel=false;
-  }
-  if(aiPhase==='pre'){
+  }else if(aiPhase==='pre'){
     aiNoAccel=true;
     aiTimer-=dt;
+    const myGap=laneThreat(pLane);
+    if(myGap<Infinity){
+      const tImpact=myGap/closing;
+      if(tImpact<0.45)aiTimer=Math.min(aiTimer,Math.max(0,tImpact-0.45));
+    }
     if(aiTimer<=0){
-      if(chooseLane(laneThreat(pLane))===aiTargetLane){
-        if(aiTargetLane<pLane)moveLeft();else moveRight();
+      if(laneThreat(aiTargetLane)>130){
+        aiTurn(aiTargetLane<pLane?-1:1);
         aiPhase='cool';aiTimer=0.5;
       }else{
-        aiPhase='cruise';aiTimer=0;aiTargetLane=-1;
+        aiPhase='cruise';
       }
+      aiTargetLane=-1;
     }
   }else if(aiPhase==='cool'){
     aiNoAccel=true;
     aiTimer-=dt;
-    if(aiTimer<=0){aiPhase='cruise';aiTimer=0;aiTargetLane=-1;}
+    const myGap=laneThreat(pLane);
+    if(myGap<Infinity){
+      const tImpact=myGap/closing;
+      if(tImpact<0.4){
+        const best=chooseLane(myGap);
+        if(best>=0){
+          aiTurn(best<pLane?-1:1);
+          aiTimer=0.5;
+        }
+      }
+    }
+    if(aiTimer<=0)aiPhase='cruise';
   }
 }
 const aiGas=aiMode&&!aiNoAccel&&aiPhase==='cruise';
